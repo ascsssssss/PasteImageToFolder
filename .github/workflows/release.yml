@@ -32,8 +32,13 @@ jobs:
       - name: Self-test (never touches the clipboard)
         shell: pwsh
         run: |
-          .\dist\PasteImageToFolder.exe --selftest
+          # GUI 子系统的 exe 用 & 调用不会阻塞，必须显式等待进程结束
+          $proc = Start-Process -FilePath ".\dist\PasteImageToFolder.exe" -ArgumentList "--selftest" `
+            -NoNewWindow -Wait -PassThru
+          Write-Host "selftest exit code: $($proc.ExitCode)"
+
           $report = ".\dist\自检报告.txt"
+          for ($i = 0; $i -lt 20 -and -not (Test-Path -LiteralPath $report); $i++) { Start-Sleep -Milliseconds 250 }
           if (-not (Test-Path -LiteralPath $report)) { throw "没有生成自检报告" }
           if (-not (Select-String -LiteralPath $report -Pattern "SELFTEST OK" -SimpleMatch -Quiet)) {
             Get-Content -LiteralPath $report
