@@ -1,0 +1,76 @@
+name: Release
+
+# 推源码就自动构建并发布 exe 到 Releases；也可以在 Actions 页面手动指定版本号运行。
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/release.yml'
+      - 'src/**'
+      - 'build.ps1'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要发布的版本号，例如 v2.0.1（留空则用 v2.0.0）'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build with the C# compiler shipped with Windows
+        shell: pwsh
+        run: .\build.ps1 -NoTest
+
+      - name: Self-test (never touches the clipboard)
+        shell: pwsh
+        run: |
+          .\dist\PasteImageToFolder.exe --selftest
+          $report = ".\dist\自检报告.txt"
+          if (-not (Test-Path -LiteralPath $report)) { throw "没有生成自检报告" }
+          if (-not (Select-String -LiteralPath $report -Pattern "SELFTEST OK" -SimpleMatch -Quiet)) {
+            Get-Content -LiteralPath $report
+            throw "自检未通过"
+          }
+          Get-Content -LiteralPath $report
+
+      - name: Create or update the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ github.event.inputs.tag }}"
+          if (-not $tag) { $tag = "v2.0.0" }
+          Write-Host "target tag: $tag"
+
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            Write-Host "release $tag 已存在，只更新 exe 附件"
+            gh release upload $tag dist\PasteImageToFolder.exe --clobber
+            if ($LASTEXITCODE -ne 0) { throw "上传附件失败" }
+            exit 0
+          }
+
+          $notes = @"
+          图片直存 PasteImageToFolder —— 给 Windows 11 资源管理器补上「Ctrl+V 粘贴图片成文件」
+
+          - 浏览器里复制图片 → 打开文件夹 → 按 Ctrl+V，图片直接变成该文件夹里的 PNG
+          - 桌面按 Ctrl+V 就存到桌面
+          - 用键盘钩子补齐系统缺失的能力，不吞按键，正常粘贴完全不受影响
+          - 明确落在当前这个文件夹；同一张图 8 秒内只存一次
+          - 托盘菜单：保存文件夹、暂停、按日期分目录、开机自启、复制链接时下载原图
+          - 单文件 C# 5 源码，Windows 自带 csc.exe 即可编译，不需要 Visual Studio
+
+          下载下面的 PasteImageToFolder.exe 双击运行即可：免安装、无依赖、常驻托盘。
+          "@
+
+          gh release create $tag "dist\PasteImageToFolder.exe#PasteImageToFolder.exe (Windows 11)" `
+            --title "图片直存 $tag" --notes $notes --latest
+          if ($LASTEXITCODE -ne 0) { throw "创建 release 失败" }
