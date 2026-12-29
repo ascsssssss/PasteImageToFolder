@@ -1,0 +1,22 @@
+name: build
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build with the in-box C# compiler
+        shell: pwsh
+        run: ./build.ps1 -OutDir dist
+
+      - name: Upload exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: PasteImageToFolder
+          path: dist/PasteImageToFolder.exe
+          if-no-files-found: error

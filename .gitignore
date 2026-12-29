@@ -1,0 +1,7 @@
+dist/
+out/
+自检/
+自检报告.txt
+*.user
+*.suo
+.vs/
